@@ -246,3 +246,36 @@ Para arquivar, parar o worker brevemente, religa-lo inclusive em erro e executar
 O arquivamento e transacional, disputa o lock do coletor e renomeia somente os checkpoints do evento para location_service_evidence_archive:v1:<hash>:checkpoint:<chave-original>, preservando integralmente seus valores. A auditoria registra as assinaturas e hashes, sem copiar textos livres ou nomes. Uma restricao separada guarda a assinatura atual, identidades e servico original: nao e um cache de identidade reutilizavel e nao dispensa a consulta nova ao protocolo. Outra fonte, cliente ou servico continua bloqueando captura/publicacao, inclusive com --defer-client-conflicts. Outros eventos e todas as chamadas consumidas permanecem intactos. Qualquer mudanca de fonte/checkpoint entre previa e arquivamento bloqueia a operacao. Repetir com o mesmo hash retorna already_archived e nao arquiva uma evidencia nova.
 
 O resultado needs_fresh_capture nao aprova endereco. Conferir plan 2025-11,2025-12 --all-events: o caso deixa de estar invalido e passa a uncaptured. Em seguida, uma unica captura padrao de ate quatro chamadas, com --all-events --defer-client-conflicts, deve validar novamente protocolo, ID, cliente, data e servico e consultar somente o endereco de instalacao exato. Usa o mesmo contador de 1500; nao apagar ou editar seu valor. O conflito de cliente do atendimento 213646 continua pendente e nao foi reconciliado por este procedimento. Se a nova captura falhar, preservar arquivos de auditoria e fonte e investigar o erro, sem aprovar o cache antigo. Conferir a nova previa antes de aplicar as localidades validas com --accept-current-service-address.
+
+## Reconciliacao selecionada de vendas equivalentes em 2026
+
+O comando de cliente tambem aceita uma venda de instalacao de 2026 explicitamente selecionada. Nao altera cliente na Hubsoft, nao roda no worker/deploy e nao resolve renovacoes de 2025. O comando legado sem selecao continua reservado ao caso 215431/47911.
+
+Deriva protocolo, numero e datas das duas fontes publicadas. A pagina vem do snapshot do dia de abertura; se nao estiver disponivel, bloqueia. `--list-page N` permite uma pagina explicitamente conferida, nunca varredura. Exige o orcamento existente do lote original; novas capturas normais registram esse lote antes da consulta. O caso 228006/51722, capturado antes desse marcador, fica vinculado exclusivamente a maio/junho conforme o log revisado. Outro caso sem marcador bloqueia, sem criar contador alternativo.
+
+Na VPS, depois de atualizar/reconstruir a imagem da API, com o coletor automatico parado durante `capture`/`apply`:
+
+```bash
+dc run --rm --no-deps -T --entrypoint node history \
+  server/jobs/reconcile-location-client.mjs plan 2026-05,2026-06 \
+  --attendance 228006 --order 51722 --from 14614 --to 12997 --service 22714
+
+dc run --rm --no-deps -T --entrypoint node history \
+  server/jobs/reconcile-location-client.mjs capture 2026-05,2026-06 \
+  --attendance 228006 --order 51722 --from 14614 --to 12997 --service 22714
+```
+
+`plan` e local. `capture` consulta detalhe por protocolo e uma pagina de ate 50 registros de um unico dia, a 1 req/s, usando ate quatro chamadas incluindo OAuth/falhas dentro das mesmas 1500 do lote. Exige cliente e servico exatos nas duas rotas, servico tambem na OS, identidade, datas, tipo/status de atendimento e OS, ausencia de exclusao e simulacao comercial sem qualquer mudanca. Nao consulta endereco nessa etapa. Prova minima, sem nomes/endereco/senha/token, valida por 24 horas.
+
+Revise a previa retornada e use seu `previewHash` real (64 caracteres), sem reaproveitar hash de outra prova:
+
+```bash
+dc run --rm --no-deps -T --entrypoint node history \
+  server/jobs/reconcile-location-client.mjs apply 2026-05,2026-06 \
+  --attendance 228006 --order 51722 --from 14614 --to 12997 --service 22714 \
+  --accept-client-change --expect-preview HASH_DA_PREVIA_REVISADA
+```
+
+Aplicacao transacional altera somente `codigo_cliente` das duas fontes e adiciona auditoria. Preserva snapshots/historico, textos, contagens e todos os campos comerciais. Arquiva os checkpoints de identidade/evidencia/pendencia/consulta ativa/constraint do evento pelo ID comercial correto (`sale:os:hubsoft:51722`). Importacoes seguintes nao podem desfazer o cliente nem trocar protocolo/numero da mesma identidade reconciliada. Depois retome a captura normal de maio/junho: checkpoints de outros eventos e chamadas ja gastas sao reutilizados. A publicacao de geografia continua separada, com `plan` e `apply --accept-current-service-address`. Sempre reative `automatic` ao finalizar ou interromper.
+
+O servico validado na reconciliacao tambem fica fixado para a captura/publicacao geografica seguinte; uma troca de contrato posterior bloqueia, mesmo que atendimento e OS passem a retornar juntos esse outro contrato.

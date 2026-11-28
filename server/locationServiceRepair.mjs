@@ -67,13 +67,23 @@ function validateTarget(target) {
     o.data_referencia_bi!=='data_termino_executado'||!/\binstalacao\b/.test(type)||/check[\s-]*list/.test(type)||
     String(o.status).trim().toLowerCase()!=='finalizado')fail('LOCALIDADE_EXECUCAO_DIVERGENTE');
 }
+function reconciledService(target) {
+  const a=target.attendance,o=target.order,markers=[a?.client_reconciliation,o?.client_reconciliation].filter(Boolean);
+  if(!markers.length)return '';
+  if(target.kind!=='sales'||markers.length!==2||digest(markers[0])!==digest(markers[1]))fail('RECONCILIACAO_AUDITORIA_DIVERGENTE');
+  const marker=markers[0],caseId=`attendance-${exactId(a.id_atendimento)}-order-${exactId(o.id_ordem_servico)}`;
+  if(marker.caseId!==caseId||marker.newCustomer!==exactId(a.codigo_cliente)||marker.newCustomer!==exactId(o.codigo_cliente)||
+     marker.auditKey!==`location_client_reconciliation:${caseId}:applied`)fail('RECONCILIACAO_AUDITORIA_DIVERGENTE');
+  return exactId(marker.serviceId);
+}
 function checkedRefreshConstraint(target,saved) {
-  const constraint=saved.get(refreshConstraintKey(target));
-  if(!constraint)return '';
+  const pinned=reconciledService(target),constraint=saved.get(refreshConstraintKey(target));
+  if(!constraint)return pinned;
   if(constraint.version!==1||constraint.fingerprint!==signature(target)||constraint.kind!==target.kind||constraint.eventId!==target.id||
     constraint.attendanceId!==exactId(target.attendance.id_atendimento)||constraint.protocol!==exactId(target.attendance.protocolo)||
     constraint.customer!==exactId(target.attendance.codigo_cliente)||!/^location_service_evidence_archive:v1:[a-f0-9]{64}$/.test(constraint.auditKey??'')||!serviceIdentity(constraint))
     fail('LOCALIDADE_RECAPTURA_EXIGE_REVISAO');
+  if(pinned&&pinned!==serviceIdentity(constraint))fail('HUBSOFT_SERVICO_DIVERGENTE');
   return serviceIdentity(constraint);
 }
 function checkedEvidence(target,evidence,expectedService='') {
@@ -249,6 +259,14 @@ export async function captureServiceLocations(pool,client,scope,{maxCalls=4,retr
           }
         }
         if(maxCalls-calls<4)break;
+        // A retry/reconciliation keeps the budget of its first explicit repair scope.
+        const originKey=`location_service_origin_scope:${target.month}:${target.kind}:${target.id}`;
+        const origin=(await db.query('SELECT value FROM application_settings WHERE key=$1',[originKey])).rows[0]?.value;
+        const expectedOrigin={version:1,scope:months.join(','),month:target.month,kind:target.kind,eventId:target.id,
+          attendanceId:exactId(target.attendance.id_atendimento),protocol:exactId(target.attendance.protocolo),
+          orderId:target.kind==='sales'?exactId(target.order.id_ordem_servico):null};
+        if(origin&&digest(origin)!==digest(expectedOrigin))fail('LOCALIDADE_LOTE_ORIGINAL_DIVERGENTE');
+        if(!origin)await save(originKey,expectedOrigin);
         // One protocol plus two client-status queries and a possible OAuth call fit the four-call reservation.
         let identity=saved.get(identityKey(target));
         if(identity) {
