@@ -5,6 +5,7 @@ import {clientCode,normalizeDate} from './historyNormalization.mjs';
 import {serviceIdentity} from './locationFields.mjs';
 import {orderDate} from './historyFollowup.mjs';
 import {locationRepairMonths} from './locationRecovery.mjs';
+import {reviewCancellationOrderDetail} from './locationCancellationException.mjs';
 import {canonicalLocation} from '../server-dist/commercial.js';
 import {validateLocationTarget,checkedLocationDetail,withLocationRepairLock} from './locationServiceRepair.mjs';
 
@@ -86,15 +87,17 @@ async function snapshot(db){
   const next=sources.map(r=>changed.find(c=>c.kind===r.kind&&c.id===r.id)??r);
   const before=commercialSummary(sources.filter(r=>r.payload.publication_scope!=='manual_staging'));
   const after=commercialSummary(next.filter(r=>r.payload.publication_scope!=='manual_staging'));
-  if(hash(before)!==hash(after))fail('RECONCILIACAO_ALTERARIA_INDICADORES');
+  const detailUpdate=await reviewCancellationOrderDetail(db,spec,sources,before,after);
   const keys=['evidence','identity','active_miss','pending','refresh_constraint'].map(k=>`location_service_${k}:${spec.month}:${target.id}`);
   const checkpoints=(await db.query('SELECT key,value FROM application_settings WHERE key=ANY($1::text[]) ORDER BY key',[keys])).rows;
   for(const checkpoint of checkpoints){
     const id=serviceIdentity(checkpoint.value);
     if(id&&id!==spec.serviceId)fail('HUBSOFT_SERVICO_DIVERGENTE');
   }
-  return {spec,attendance,order,target,candidate,changed,checkpoints,
-    fingerprint:hash({attendance,order,events,checkpoints}),classificationHash:hash(before),
+  return {spec,attendance,order,target,candidate,changed,checkpoints,detailUpdate,
+    fingerprint:hash({attendance,order,events,checkpoints,classificationBefore:hash(before),classificationAfter:hash(after),
+      publishedCancellation:detailUpdate?.published??null,cancellationSource:detailUpdate?.summary.cancellationSourceFingerprint??null}),
+    classificationHash:hash(before),classificationHashAfter:hash(after),
     counts:Object.fromEntries(commercialKinds.map(k=>[k,before[k].length]))};
 }
 function checkedProof(state,proof){
@@ -118,7 +121,8 @@ async function preview(db,state){
     scope:spec.scope,month:spec.month,openedDay:spec.openedDay,started:spec.started,finished:spec.finished,listPage:spec.listPage,
     attendanceId:spec.attendanceId,protocol:spec.protocol,orderId:spec.orderId,orderNumber:spec.orderNumber,
     oldCustomer:spec.oldCustomer,newCustomer:spec.newCustomer,serviceId:spec.serviceId,
-    sourceFingerprint:state.fingerprint,counts:state.counts,commercialChanges:0,
+    sourceFingerprint:state.fingerprint,counts:state.counts,commercialChanges:state.detailUpdate?1:0,indicatorChanges:0,
+    commercialDetailChanges:state.detailUpdate?[state.detailUpdate.summary]:[],
     checkpointsToArchive:state.checkpoints.length,proofKey:head?.proofKey??null,observedAt:proof?.observedAt??null,published:false};
   return {...result,previewHash:hash(result)};
 }
@@ -177,6 +181,14 @@ async function apply(pool,{acceptClientChange=false,expectedPreview}={}){
       for(const row of state.changed)await db.query(`UPDATE source_records
         SET payload=$3::jsonb,updated_at=now() WHERE kind=$1 AND id=$2`,
         [row.kind,row.id,JSON.stringify({...row.payload,client_reconciliation:marker})]);
+      if(state.detailUpdate){
+        const {published,nextDetail}=state.detailUpdate;
+        const updated=await db.query(`UPDATE commercial_records SET payload=jsonb_set(
+          jsonb_set(payload,'{detail,availableOrders}',$3::jsonb),'{detail,orders}',$4::jsonb)
+          WHERE kind=$1 AND id=$2 RETURNING id`,
+          [published.kind,published.id,JSON.stringify(nextDetail.availableOrders),JSON.stringify(nextDetail.orders)]);
+        if(updated.rows.length!==1)fail('RECONCILIACAO_DETALHE_PUBLICADO_DIVERGENTE');
+      }
       const archived=[];
       for(const checkpoint of state.checkpoints){
         const archiveKey=`${prefix}:archive:${checkpoint.key}`;
@@ -186,11 +198,15 @@ async function apply(pool,{acceptClientChange=false,expectedPreview}={}){
       }
       const audit={...marker,attendanceId:spec.attendanceId,orderId:spec.orderId,protocol:spec.protocol,
         previewHash:expectedPreview,sourceFingerprintBefore:state.fingerprint,classificationHash:state.classificationHash,
-        counts:state.counts,archived,appliedAt:new Date().toISOString()};
+        counts:state.counts,classificationHashAfter:state.classificationHashAfter,
+        commercialDetailChanges:state.detailUpdate?[state.detailUpdate.summary]:[],indicatorChanges:0,
+        archived,appliedAt:new Date().toISOString()};
       await save(db,auditKey,audit);
       await db.query('COMMIT');
       return {caseId:spec.caseId,updatedSources:2,oldCustomer:spec.oldCustomer,newCustomer:spec.newCustomer,
-        archivedCheckpoints:archived.length,commercialChanges:0,counts:state.counts,auditKey,published:true,
+        archivedCheckpoints:archived.length,commercialChanges:state.detailUpdate?1:0,indicatorChanges:0,
+        updatedCommercialDetails:state.detailUpdate?1:0,commercialDetailChanges:state.detailUpdate?[state.detailUpdate.summary]:[],
+        counts:state.counts,auditKey,published:true,
         geographyPublished:false,next:'repair-service-locations capture with the original scope'};
     }catch(error){await db.query('ROLLBACK');throw error;}
   });

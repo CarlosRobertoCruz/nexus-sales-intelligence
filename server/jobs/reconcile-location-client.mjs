@@ -4,6 +4,7 @@ let pool;
 try{
   if(action==='help'){
     if(options.length)throw new Error('COMANDO_INVALIDO');
+    console.log('Excecao revisada: somente o cancelamento 233283 pode incluir a OS 51722 (8 -> 9 OS); previa e auditoria mostram o detalhe alterado, com indicadores preservados.');
     console.log('Legado: plan | capture | apply --accept-client-change --expect-preview SHA256 (caso 215431/47911).');
     console.log('Casos equivalentes de vendas em 2026: plan|capture|apply meses --attendance ID --order ID --from CLIENTE_ANTIGO --to CLIENTE_ATUAL --service ID [--list-page N]. apply exige --accept-client-change --expect-preview SHA256. capture usa ate 4 chamadas no orcamento original do lote.');
   }else{
