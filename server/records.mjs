@@ -95,11 +95,11 @@ export async function upsertRows(db, kind, records, source) {
     const businessKey=String(payload[keys[kind]]);
     const upstream=payload[idField];
     if(upstream!==undefined && !/^\d{1,40}$/.test(String(upstream))) throw new Error("IDENTIFICADOR_INVALIDO");
-    const existing=(await db.query(`SELECT id,payload FROM source_records WHERE kind=$1 AND (CASE WHEN kind='attendance' THEN payload->>'protocolo' ELSE payload->>'numero_ordem_servico' END)=$2`,[kind,businessKey])).rows;
+    const existing=(await db.query(`SELECT id,payload FROM source_records WHERE kind=$1 AND ((CASE WHEN kind='attendance' THEN payload->>'protocolo' ELSE payload->>'numero_ordem_servico' END)=$2 OR (id=$3 AND payload ? 'client_reconciliation'))`,[kind,businessKey,upstream===undefined?null:'hubsoft:'+String(upstream)])).rows;
     if(existing.length>1) throw new Error("IDENTIDADE_LEGADA_AMBIGUA");
     const reconciliation=existing[0]?.payload.client_reconciliation;
     if(reconciliation){
-      if(String(payload.codigo_cliente??'')!==reconciliation.newCustomer||
+      if(String(payload.codigo_cliente??'')!==reconciliation.newCustomer||String(existing[0].payload[keys[kind]])!==businessKey||
          (upstream!==undefined&&String(upstream)!==String(existing[0].payload[idField]))||
          (payload.id_cliente_servico!=null&&String(payload.id_cliente_servico)!==reconciliation.serviceId))
         throw new Error('HUBSOFT_CLIENTE_RECONCILIADO_DIVERGENTE');

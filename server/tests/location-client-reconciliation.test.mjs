@@ -60,7 +60,7 @@ test('previa offline, captura limitada e apply auditado preservam indicadores, h
   const {db,query,pg}=await database();const {api,calls,gate}=client();
   try{
     await query('INSERT INTO application_settings(key,value) VALUES($1,$2)',[budgetKey,{used:913,maximum:1500}]);
-    const checkpoint=`location_service_identity:2025-12:hubsoft:${spec.orderId}`;
+    const checkpoint=`location_service_identity:2025-12:sale:os:hubsoft:${spec.orderId}`;
     await query('INSERT INTO application_settings(key,value) VALUES($1,$2)',[checkpoint,{fingerprint:'historical',id_cliente_servico:spec.serviceId}]);
     await query("INSERT INTO application_settings(key,value) VALUES('location_service_evidence:2025-11:other','{\"untouched\":true}')");
     await query("INSERT INTO application_settings(key,value) VALUES('hubsoft_history_protocol:old:215431','{\"record\":{\"codigo_cliente\":\"8211\"}}')");
@@ -155,7 +155,7 @@ test('fonte/checkpoint alterado, prova adulterada ou expirada e hash antigo impe
       await assert.rejects(applyClientReconciliation(db,{acceptClientChange:true,expectedPreview:proof.previewHash}),/PROVA/);
     }
     await query('UPDATE application_settings SET value=$2 WHERE key=$1',[proof.proofKey,original]);
-    await query("INSERT INTO application_settings(key,value) VALUES('location_service_pending:2025-12:hubsoft:47911','{}')");
+    await query("INSERT INTO application_settings(key,value) VALUES('location_service_pending:2025-12:sale:os:hubsoft:47911','{}')");
     await assert.rejects(applyClientReconciliation(db,{acceptClientChange:true,expectedPreview:proof.previewHash}),/PROVA/);
     assert.equal((await sources(query))[0].payload.codigo_cliente,spec.oldCustomer);
     assert.equal((await query("SELECT count(*)::int AS n FROM application_settings WHERE key LIKE '%:archive:%'")).rows[0].n,0);
