@@ -5,6 +5,7 @@ import {clientCode,normalizeDate,normalizedAttendanceDetail} from './historyNorm
 import {orderDate} from './historyFollowup.mjs';
 import {extractLocationFields,serviceIdentity} from './locationFields.mjs';
 import {locationRepairMonths} from './locationRecovery.mjs';
+import {RENEWAL_CLIENT_CASE as renewalCase} from './renewalClientCase.mjs';
 
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 const MAX_CALLS=1500;
@@ -70,6 +71,15 @@ function validateTarget(target) {
 function reconciledService(target) {
   const a=target.attendance,o=target.order,markers=[a?.client_reconciliation,o?.client_reconciliation].filter(Boolean);
   if(!markers.length)return '';
+  if(target.kind===renewalCase.kind&&markers.length===1){
+    const marker=markers[0];
+    if(target.month!==renewalCase.month||target.eventDay!==renewalCase.openedDay||
+       exactId(a.id_atendimento)!==renewalCase.attendanceId||exactId(a.protocolo)!==renewalCase.protocol||
+       exactId(a.codigo_cliente)!==renewalCase.newCustomer||localDay(a.data_cadastro)!==renewalCase.openedDay||
+       !['caseId','kind','attendanceId','protocol','oldCustomer','newCustomer','serviceId','scope'].every(key=>marker[key]===renewalCase[key])||
+       marker.auditKey!==`location_client_reconciliation:${renewalCase.caseId}:applied`)fail('RECONCILIACAO_AUDITORIA_DIVERGENTE');
+    return renewalCase.serviceId;
+  }
   if(target.kind!=='sales'||markers.length!==2||digest(markers[0])!==digest(markers[1]))fail('RECONCILIACAO_AUDITORIA_DIVERGENTE');
   const marker=markers[0],caseId=`attendance-${exactId(a.id_atendimento)}-order-${exactId(o.id_ordem_servico)}`;
   if(marker.caseId!==caseId||marker.newCustomer!==exactId(a.codigo_cliente)||marker.newCustomer!==exactId(o.codigo_cliente)||
