@@ -289,3 +289,29 @@ Nao e uma permissao geral para ignorar `detail` ou aceitar outras mudancas. A ro
 Os comandos `plan`, `capture` e `apply` permanecem os mesmos da secao anterior. A previa passa a mostrar `commercialChanges: 1`, `indicatorChanges: 0` e `commercialDetailChanges` com protocolo, IDs, contagens e hashes antes/depois. O hash revisado e a prova fresca incluem a classificacao completa e o registro publicado afetado. Uma mudanca concorrente exige nova conferencia/prova. Para casos sem diferenca de detalhe, `commercialChanges` permanece zero.
 
 `apply` grava as duas fontes, os dois campos do detalhe, o arquivamento e a auditoria na mesma transacao serializavel. Nao chama `rebuild`, nao altera datas, localidade, nomes, planos, motivos, status nem quantidades de eventos e nao remove OS. A auditoria registra os IDs e hashes anteriores/posteriores, sem duplicar relatos, nomes ou credenciais. Falha em qualquer escrita faz rollback integral. As provas das duas rotas, gate, locks, quatro chamadas e orcamento original de 1500 continuam obrigatorios. Deploy nao captura nem aplica.
+
+## Proposta da renovacao 213646
+
+O diagnostico de 01/12/2026 confirmou atendimento/protocolo iguais, cliente local 9282 e detalhe atual 8211 com servico 22708. O fluxo especifico prepara essa proposta para revisao; nao transfere automaticamente as permissoes dos casos de venda de 2026 para renovacoes de 2025.
+
+```bash
+dc run --rm --no-deps -T --entrypoint node history \
+  server/jobs/reconcile-renewal-client.mjs plan
+
+dc run --rm --no-deps -T --entrypoint node history \
+  server/jobs/reconcile-renewal-client.mjs capture
+```
+
+O caso e fixo: atendimento 213646, protocolo 20251117101414019502, dia 17/11/2025, cliente 9282 -> 8211, servico 22708, lote original 2025-11,2025-12. Nao aceita outros IDs ou periodos. `plan` e local; `capture` exige gate/IP coordenado e usa ate quatro chamadas incluindo OAuth/falhas dentro do contador existente de 1500, sem zerar as 1036 ja consumidas. Consulta detalhe e somente uma pagina de ate 50 registros do dia original. A pagina e derivada do snapshot local; sua ausencia bloqueia. `--list-page N` permite uma pagina explicitamente revisada, sem varredura.
+
+Ambas as rotas devem confirmar ID, protocolo, cliente, dia, tipo/status e servico exato. A simulacao compara todos os campos dos eventos comerciais dos quatro tipos, nao apenas contagens. OS vinculada, evento extra, geografia existente ou qualquer diferenca comercial bloqueiam. Nao consulta endereco nessa fase. A prova valida por 24 horas contem somente identificadores, hash e instante; nunca relatos, nomes, endereco ou credenciais.
+
+**A aplicacao exige aceite expresso dessa proposta apos revisar a previa e as duas rotas.** Use o `previewHash` retornado pela captura fresca:
+
+```bash
+dc run --rm --no-deps -T --entrypoint node history \
+  server/jobs/reconcile-renewal-client.mjs apply \
+  --accept-client-change --expect-preview HASH_DA_PREVIA_REVISADA
+```
+
+Pause `automatic` para captura/aplicacao e reative-o ao terminar ou falhar. `apply` modifica somente `codigo_cliente` da fonte desse atendimento e adiciona proveniencia, arquiva os cinco checkpoints dessa renovacao quando presentes e grava auditoria na mesma transacao serializavel. Nao reconstrui nem altera eventos publicados; mantem fontes historicas, snapshots e orcamento. Depois retome `repair-service-locations capture 2025-11,2025-12 4 --all-events`; a captura normal continua exigindo servico 22708, e o `apply --accept-current-service-address` geografico permanece separado.
